@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SatelliteIQ — Land Use Classification</title>
+  <meta name="description" content="SatelliteIQ — AI-powered satellite image land-use classification dashboard using EuroSAT model." />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <style>
+    /* ── RESET & BASE ─────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0a0f1e;
+      color: #e2e8f0;
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+    a { color: #3b82f6; text-decoration: none; }
+
+    /* ── VARIABLES ────────────────────────────────────────── */
+    :root {
+      --bg: #0a0f1e;
+      --card: #111827;
+      --border: rgba(255,255,255,0.08);
+      --accent: #3b82f6;
+      --forest: #22c55e;
+      --water: #3b82f6;
+      --urban: #f97316;
+      --other: #a855f7;
+      --forest-dim: rgba(34,197,94,0.15);
+      --water-dim: rgba(59,130,246,0.15);
+      --urban-dim: rgba(249,115,22,0.15);
+      --other-dim: rgba(168,85,247,0.15);
+      --radius: 12px;
+      --transition: 0.25s ease;
+    }
+
+    /* ── HEADER ───────────────────────────────────────────── */
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px 32px;
+      background: #111827;
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .header-left h1 { font-size: 1.5rem; font-weight: 700; color: #fff; }
+    .header-left p { font-size: 0.8rem; color: #94a3b8; margin-top: 2px; }
+    .status-badge {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      padding: 6px 14px;
+      border-radius: 20px;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid var(--border);
+    }
+    .status-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: #ef4444;
+    }
+    .status-dot.online { background: #22c55e; animation: pulse 2s infinite; }
+    @keyframes pulse {
+      0%,100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    /* ── CONTAINER ────────────────────────────────────────── */
+    .container { max-width: 1280px; margin: 0 auto; padding: 24px; }
+
+    /* ── SECTION TITLES ───────────────────────────────────── */
+    .section-title {
+      font-size: 1.2rem;
+      font-weight: 600;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .count-badge {
+      background: var(--accent);
+      color: #fff;
+      font-size: 0.75rem;
+      padding: 2px 10px;
+      border-radius: 12px;
+      font-weight: 600;
+    }
+
+    /* ── CARDS ─────────────────────────────────────────────── */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      transition: transform var(--transition), box-shadow var(--transition);
+    }
+    .card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,0.3); }
+
+    /* ── UPLOAD PANEL ─────────────────────────────────────── */
+    .upload-panel { margin-bottom: 32px; }
+    .drop-zone {
+      border: 2px dashed rgba(59,130,246,0.4);
+      border-radius: var(--radius);
+      padding: 48px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color var(--transition), background var(--transition);
+      position: relative;
+      min-height: 200px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+    }
+    .drop-zone:hover, .drop-zone.drag-over {
+      border-color: var(--accent);
+      background: rgba(59,130,246,0.05);
+    }
+    .drop-zone-icon { font-size: 2.5rem; }
+    .drop-zone-text { color: #94a3b8; font-size: 0.95rem; }
+    .drop-zone-formats { color: #64748b; font-size: 0.78rem; }
+    .drop-zone input[type="file"] { display: none; }
+    .preview-img {
+      max-width: 220px;
+      max-height: 180px;
+      border-radius: 8px;
+      border: 2px solid var(--border);
+      object-fit: cover;
+    }
+    .upload-actions { display: flex; align-items: center; gap: 16px; margin-top: 16px; }
+    .btn-analyze {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 12px 28px;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background var(--transition), opacity var(--transition);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn-analyze:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-analyze:not(:disabled):hover { background: #2563eb; }
+    .upload-status { font-size: 0.85rem; color: #94a3b8; }
+    .upload-status.error { color: #ef4444; }
+    .upload-status.success { color: #22c55e; }
+    .spinner {
+      width: 16px; height: 16px;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.6s linear infinite;
+      display: inline-block;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── STAT CARDS ────────────────────────────────────────── */
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .stat-card { text-align: center; padding: 20px 12px; }
+    .stat-label { font-size: 0.75rem; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px; }
+    .stat-value { font-size: 1.4rem; font-weight: 700; }
+    .stat-value.forest { color: var(--forest); }
+    .stat-value.water { color: var(--water); }
+    .stat-value.urban { color: var(--urban); }
+    .stat-value.other { color: var(--other); }
+
+    /* ── CHARTS ROW ────────────────────────────────────────── */
+    .charts-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      margin-bottom: 24px;
+    }
+    .chart-card { padding: 24px; position: relative; }
+    .chart-card h3 { font-size: 0.95rem; margin-bottom: 16px; color: #94a3b8; }
+    .chart-container { position: relative; max-width: 280px; margin: 0 auto; }
+    .chart-center-label {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      pointer-events: none;
+    }
+    .chart-center-label .dom-class { font-size: 1.1rem; font-weight: 700; }
+    .chart-center-label .dom-pct { font-size: 0.85rem; color: #94a3b8; }
+    .back-btn {
+      background: none;
+      border: 1px solid var(--border);
+      color: #94a3b8;
+      padding: 4px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.8rem;
+      margin-bottom: 10px;
+      display: none;
+    }
+    .back-btn:hover { color: #fff; border-color: rgba(255,255,255,0.2); }
+    .bar-chart-container { height: 380px; }
+
+    /* ── BREAKDOWN CARDS ───────────────────────────────────── */
+    .breakdown-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      margin-bottom: 40px;
+    }
+    .breakdown-card { padding: 20px; }
+    .breakdown-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+    .breakdown-name { font-weight: 700; font-size: 1.05rem; }
+    .breakdown-pct { font-size: 1.2rem; font-weight: 700; }
+    .breakdown-sub { margin-top: 8px; }
+    .breakdown-sub-item { margin-bottom: 8px; }
+    .breakdown-sub-label { display: flex; justify-content: space-between; font-size: 0.82rem; margin-bottom: 3px; }
+    .breakdown-sub-bar { height: 4px; border-radius: 2px; background: rgba(255,255,255,0.06); overflow: hidden; }
+    .breakdown-sub-fill { height: 100%; border-radius: 2px; transition: width 0.5s ease; }
+    .dominant-badge {
+      font-size: 0.65rem;
+      background: rgba(255,255,255,0.1);
+      padding: 1px 6px;
+      border-radius: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    /* ── HISTORY ───────────────────────────────────────────── */
+    .history-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+    .history-card {
+      cursor: pointer;
+      overflow: hidden;
+      padding: 0;
+    }
+    .history-card:hover { transform: translateY(-3px); }
+    .history-thumb {
+      width: 100%;
+      height: 160px;
+      object-fit: cover;
+      display: block;
+      background: #1e293b;
+    }
+    .history-body { padding: 14px 16px; }
+    .history-date { font-size: 0.75rem; color: #64748b; margin-bottom: 6px; }
+    .history-badges { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 6px;
+      font-size: 0.72rem;
+      font-weight: 600;
+    }
+    .badge-forest { background: var(--forest-dim); color: var(--forest); }
+    .badge-water  { background: var(--water-dim);  color: var(--water);  }
+    .badge-urban  { background: var(--urban-dim);  color: var(--urban);  }
+    .badge-other  { background: var(--other-dim);  color: var(--other);  }
+    .history-mini-bars { display: flex; flex-direction: column; gap: 5px; margin-top: 10px; }
+    .mini-bar-row { display: flex; align-items: center; gap: 8px; font-size: 0.72rem; }
+    .mini-bar-label { width: 48px; text-align: right; color: #94a3b8; }
+    .mini-bar-track { flex: 1; height: 5px; background: rgba(255,255,255,0.06); border-radius: 3px; overflow: hidden; }
+    .mini-bar-fill { height: 100%; border-radius: 3px; transition: width 0.4s ease; }
+    .mini-bar-pct { width: 40px; font-size: 0.72rem; color: #94a3b8; }
+
+    .empty-state {
+      text-align: center;
+      padding: 48px;
+      color: #64748b;
+      font-size: 0.95rem;
+    }
+
+    /* ── SKELETON LOADER ──────────────────────────────────── */
+    .skeleton {
+      background: linear-gradient(90deg, #1e293b 25%, #2a3548 50%, #1e293b 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.5s infinite;
+      border-radius: var(--radius);
+    }
+    @keyframes shimmer { to { background-position: -200% 0; } }
+    .skeleton-card { height: 280px; }
+
+    /* ── HIDDEN ────────────────────────────────────────────── */
+    .hidden { display: none !important; }
+
+    /* ── RESPONSIVE ────────────────────────────────────────── */
+    @media (max-width: 900px) {
+      .stat-grid, .breakdown-grid { grid-template-columns: repeat(2, 1fr); }
+      .charts-row { grid-template-columns: 1fr; }
+      .history-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 600px) {
+      .header { padding: 12px 16px; }
+      .container { padding: 16px; }
+      .stat-grid, .breakdown-grid { grid-template-columns: 1fr; }
+      .history-grid { grid-template-columns: 1fr; }
+      .drop-zone { padding: 32px 16px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ═══════════════ HEADER ═══════════════ -->
+  <header class="header">
+    <div class="header-left">
+      <h1>🛰️ SatelliteIQ</h1>
+      <p>Land Use Classification</p>
+    </div>
+    <div class="status-badge" id="statusBadge">
+      <span class="status-dot" id="statusDot"></span>
+      <span id="statusText">Checking API…</span>
+    </div>
+  </header>
+
+  <div class="container">
+
+    <!-- ═══════════════ UPLOAD PANEL ═══════════════ -->
+    <section class="upload-panel card" id="uploadPanel">
+      <div class="drop-zone" id="dropZone">
+        <div class="drop-zone-icon">📡</div>
+        <div class="drop-zone-text">Drag a satellite image here or click to browse</div>
+        <div class="drop-zone-formats">Accepted formats: JPG, PNG, TIF</div>
+        <input type="file" id="fileInput" accept=".jpg,.jpeg,.png,.tif,.tiff" />
+        <img id="previewImg" class="preview-img hidden" alt="Preview" />
+      </div>
+      <div class="upload-actions">
+        <button class="btn-analyze" id="btnAnalyze" disabled>Analyze Image</button>
+        <span class="upload-status" id="uploadStatus"></span>
+      </div>
+    </section>
+
+    <!-- ═══════════════ RESULTS PANEL ═══════════════ -->
+    <section id="resultsPanel" class="hidden">
+      <h2 class="section-title">📊 Latest Analysis</h2>
+
+      <!-- Stat Cards -->
+      <div class="stat-grid" id="statGrid"></div>
+
+      <!-- Charts Row -->
+      <div class="charts-row">
+        <div class="chart-card card">
+          <h3>Land Use Groups</h3>
+          <button class="back-btn" id="backBtn" onclick="showGroupDonut()">← Back</button>
+          <div class="chart-container">
+            <canvas id="donutChart"></canvas>
+            <div class="chart-center-label" id="donutCenter">
+              <div class="dom-class" id="donutDomClass"></div>
+              <div class="dom-pct" id="donutDomPct"></div>
+            </div>
+          </div>
+        </div>
+        <div class="chart-card card">
+          <h3>Detailed Classification (All 10 Classes)</h3>
+          <div class="bar-chart-container">
+            <canvas id="barChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Breakdown Cards -->
+      <div class="breakdown-grid" id="breakdownGrid"></div>
+    </section>
+
+    <!-- ═══════════════ HISTORY PANEL ═══════════════ -->
+    <section id="historySection">
+      <h2 class="section-title">
+        🕒 Analysis History
+        <span class="count-badge" id="historyCount">0</span>
+      </h2>
+      <div id="historyContainer">
+        <!-- skeleton loaders while loading -->
+        <div class="history-grid" id="historyGrid">
+          <div class="skeleton skeleton-card"></div>
+          <div class="skeleton skeleton-card"></div>
+          <div class="skeleton skeleton-card"></div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ═══════════════ JAVASCRIPT ═══════════════ -->
+  <script>
+    // ── CONFIG ──────────────────────────────────────
+    const API = "http://127.0.0.1:5000";
+    let currentResult = null;
+    let allJobs = [];
+    let donutChart = null;
+    let barChart = null;
+    let selectedFile = null;
+
+    const GROUP_COLORS = {
+      forest: "#22c55e",
+      water:  "#3b82f6",
+      urban:  "#f97316",
+      other:  "#a855f7",
+    };
+    const DETAILED_COLORS = {
+      Forest:               "#22c55e",
+      HerbaceousVegetation: "#4ade80",
+      AnnualCrop:           "#86efac",
+      PermanentCrop:        "#bbf7d0",
+      Pasture:              "#16a34a",
+      River:                "#3b82f6",
+      SeaLake:              "#60a5fa",
+      Residential:          "#f97316",
+      Industrial:           "#fb923c",
+      Highway:              "#fdba74",
+    };
+    const GROUP_MEMBERS = {
+      forest: ["Forest","HerbaceousVegetation","Pasture","AnnualCrop","PermanentCrop"],
+      water:  ["River","SeaLake"],
+      urban:  ["Residential","Industrial","Highway"],
+    };
+
+    // ── UTILITIES ───────────────────────────────────
+    function fmt(n) { return Number(n).toLocaleString(); }
+    function badgeClass(cls) {
+      const c = cls.toLowerCase();
+      if (c === "forest") return "badge-forest";
+      if (c === "water")  return "badge-water";
+      if (c === "urban")  return "badge-urban";
+      return "badge-other";
+    }
+    function colorOf(cls) { return GROUP_COLORS[cls.toLowerCase()] || GROUP_COLORS.other; }
+    function formatDate(iso) {
+      const d = new Date(iso);
+      return d.toLocaleDateString("en-GB", { day:"numeric", month:"short", year:"numeric" })
+           + ", " + d.toLocaleTimeString("en-US", { hour:"numeric", minute:"2-digit", hour12:true });
+    }
+
+    // ── HEALTH CHECK ────────────────────────────────
+    async function checkHealth() {
+      try {
+        const r = await fetch(API + "/health");
+        const d = await r.json();
+        document.getElementById("statusDot").classList.toggle("online", d.db === "connected");
+        document.getElementById("statusText").textContent =
+          d.db === "connected" ? "API Connected" : "API Online · DB Offline";
+      } catch {
+        document.getElementById("statusDot").classList.remove("online");
+        document.getElementById("statusText").textContent = "API Offline";
+      }
+    }
+
+    // ── FILE HANDLING ───────────────────────────────
+    const dropZone  = document.getElementById("dropZone");
+    const fileInput = document.getElementById("fileInput");
+    const preview   = document.getElementById("previewImg");
+    const btnAnalyze = document.getElementById("btnAnalyze");
+    const uploadStatus = document.getElementById("uploadStatus");
+
+    dropZone.addEventListener("click", () => fileInput.click());
+    dropZone.addEventListener("dragover",  e => { e.preventDefault(); dropZone.classList.add("drag-over"); });
+    dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag-over"));
+    dropZone.addEventListener("drop", e => {
+      e.preventDefault();
+      dropZone.classList.remove("drag-over");
+      if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+    });
+    fileInput.addEventListener("change", () => { if (fileInput.files.length) handleFile(fileInput.files[0]); });
+
+    function handleFile(file) {
+      selectedFile = file;
+      const reader = new FileReader();
+      reader.onload = e => {
+        preview.src = e.target.result;
+        preview.classList.remove("hidden");
+        // Hide placeholder text
+        dropZone.querySelector(".drop-zone-icon").style.display = "none";
+        dropZone.querySelector(".drop-zone-text").style.display = "none";
+        dropZone.querySelector(".drop-zone-formats").style.display = "none";
+      };
+      reader.readAsDataURL(file);
+      btnAnalyze.disabled = false;
+      uploadStatus.textContent = "";
+      uploadStatus.className = "upload-status";
+    }
+
+    // ── ANALYZE ─────────────────────────────────────
+    btnAnalyze.addEventListener("click", analyze);
+
+    async function analyze() {
+      if (!selectedFile) return;
+      btnAnalyze.disabled = true;
+      uploadStatus.className = "upload-status";
+
+      // Animated stage labels
+      const stages = [
+        "Uploading to Cloudinary...",
+        "Running Classification...",
+        "Saving to Database...",
+      ];
+      let stageIdx = 0;
+      btnAnalyze.innerHTML = `<span class="spinner"></span> ${stages[0]}`;
+      const stageTimer = setInterval(() => {
+        stageIdx = Math.min(stageIdx + 1, stages.length - 1);
+        btnAnalyze.innerHTML = `<span class="spinner"></span> ${stages[stageIdx]}`;
+      }, 3000);
+
+      try {
+        const form = new FormData();
+        form.append("image", selectedFile);
+        const resp = await fetch(API + "/analyze", { method: "POST", body: form });
+        clearInterval(stageTimer);
+
+        if (!resp.ok) {
+          const err = await resp.json();
+          throw new Error(err.error || "Server error");
+        }
+        const result = await resp.json();
+
+        btnAnalyze.innerHTML = "Analysis Complete ✓";
+        btnAnalyze.style.background = "#22c55e";
+        uploadStatus.textContent = `Job ${result.job_id.slice(0,8)}… completed`;
+        uploadStatus.className = "upload-status success";
+
+        // Show results
+        renderResult(result);
+        // Add to history
+        allJobs.unshift(result);
+        renderHistory();
+
+        // Reset button after 2s
+        setTimeout(() => {
+          btnAnalyze.innerHTML = "Analyze Image";
+          btnAnalyze.style.background = "";
+          btnAnalyze.disabled = false;
+          // Reset drop zone
+          selectedFile = null;
+          preview.classList.add("hidden");
+          dropZone.querySelector(".drop-zone-icon").style.display = "";
+          dropZone.querySelector(".drop-zone-text").style.display = "";
+          dropZone.querySelector(".drop-zone-formats").style.display = "";
+          fileInput.value = "";
+          uploadStatus.textContent = "";
+        }, 2000);
+
+      } catch (err) {
+        clearInterval(stageTimer);
+        btnAnalyze.innerHTML = "Analyze Image";
+        btnAnalyze.style.background = "";
+        btnAnalyze.disabled = false;
+        uploadStatus.textContent = err.message;
+        uploadStatus.className = "upload-status error";
+      }
+    }
+
+    // ── RENDER RESULT ───────────────────────────────
+    function renderResult(job) {
+      currentResult = job;
+      document.getElementById("resultsPanel").classList.remove("hidden");
+
+      // Stat cards
+      const statGrid = document.getElementById("statGrid");
+      const dc = job.dominant_class.toLowerCase();
+      statGrid.innerHTML = `
+        <div class="card stat-card">
+          <div class="stat-label">Dominant Class</div>
+          <div class="stat-value ${dc}">${job.dominant_class}</div>
+        </div>
+        <div class="card stat-card">
+          <div class="stat-label">Dominant Detailed</div>
+          <div class="stat-value" style="font-size:1.1rem">${job.dominant_detailed}</div>
+        </div>
+        <div class="card stat-card">
+          <div class="stat-label">Image Size</div>
+          <div class="stat-value">${job.image_size}</div>
+        </div>
+        <div class="card stat-card">
+          <div class="stat-label">Total Pixels</div>
+          <div class="stat-value">${fmt(job.total_pixels)}</div>
+        </div>
+      `;
+
+      // Donut chart (groups)
+      showGroupDonut();
+
+      // Bar chart
+      renderBarChart(job);
+
+      // Breakdown cards
+      renderBreakdown(job);
+
+      // Scroll to results
+      document.getElementById("resultsPanel").scrollIntoView({ behavior: "smooth" });
+    }
+
+    // ── DONUT CHART ─────────────────────────────────
+    function showGroupDonut() {
+      if (!currentResult) return;
+      const groups = currentResult.land_use_classification.groups;
+      document.getElementById("backBtn").style.display = "none";
+
+      const labels = ["Forest", "Water", "Urban", "Other"];
+      const data = [groups.forest.percent, groups.water.percent, groups.urban.percent, groups.other.percent];
+      const colors = [GROUP_COLORS.forest, GROUP_COLORS.water, GROUP_COLORS.urban, GROUP_COLORS.other];
+
+      // Center label
+      const domGroup = currentResult.dominant_class.toLowerCase();
+      document.getElementById("donutDomClass").textContent = currentResult.dominant_class;
+      document.getElementById("donutDomClass").style.color = colorOf(currentResult.dominant_class);
+      document.getElementById("donutDomPct").textContent = groups[domGroup].percent.toFixed(1) + "%";
+
+      buildDonut(labels, data, colors, (evt, elements) => {
+        if (!elements.length) return;
+        const idx = elements[0].index;
+        const groupKey = labels[idx].toLowerCase();
+        drillDown(groupKey);
+      });
+    }
+
+    function drillDown(groupKey) {
+      const detailed = currentResult.land_use_classification.detailed;
+      const members = GROUP_MEMBERS[groupKey];
+      if (!members) return; // "other" has no members defined
+
+      document.getElementById("backBtn").style.display = "inline-block";
+
+      const labels = members;
+      const data = members.map(m => detailed[m].percent);
+      const colors = members.map(m => DETAILED_COLORS[m]);
+
+      // Center label
+      const maxIdx = data.indexOf(Math.max(...data));
+      document.getElementById("donutDomClass").textContent = labels[maxIdx];
+      document.getElementById("donutDomClass").style.color = colors[maxIdx];
+      document.getElementById("donutDomPct").textContent = data[maxIdx].toFixed(1) + "%";
+
+      buildDonut(labels, data, colors);
+    }
+
+    function buildDonut(labels, data, colors, onClickCb) {
+      const ctx = document.getElementById("donutChart").getContext("2d");
+      if (donutChart) donutChart.destroy();
+
+      donutChart = new Chart(ctx, {
+        type: "doughnut",
+        data: {
+          labels,
+          datasets: [{ data, backgroundColor: colors, borderWidth: 0, hoverOffset: 8 }],
+        },
+        options: {
+          responsive: true,
+          cutout: "65%",
+          plugins: {
+            legend: { display: true, position: "bottom", labels: { color: "#94a3b8", padding: 12, font: { size: 12 } } },
+            tooltip: {
+              callbacks: {
+                label: ctx => ` ${ctx.label}: ${ctx.parsed.toFixed(2)}%`,
+              },
+            },
+          },
+          onClick: onClickCb || null,
+        },
+      });
+    }
+
+    // ── BAR CHART ───────────────────────────────────
+    function renderBarChart(job) {
+      const detailed = job.land_use_classification.detailed;
+      // Sort descending by percent
+      const entries = Object.entries(detailed).sort((a, b) => b[1].percent - a[1].percent);
+      const labels = entries.map(e => e[0]);
+      const data = entries.map(e => e[1].percent);
+      const colors = labels.map(l => DETAILED_COLORS[l] || "#a855f7");
+
+      const ctx = document.getElementById("barChart").getContext("2d");
+      if (barChart) barChart.destroy();
+
+      barChart = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [{
+            data,
+            backgroundColor: colors,
+            borderRadius: 4,
+            barThickness: 24,
+          }],
+        },
+        options: {
+          indexAxis: "y",
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: ctx => {
+                  const cls = labels[ctx.dataIndex];
+                  const info = detailed[cls];
+                  return ` ${ctx.parsed.x.toFixed(2)}% · ${fmt(info.pixels)} px`;
+                },
+              },
+            },
+          },
+          scales: {
+            x: {
+              ticks: { color: "#64748b", callback: v => v + "%" },
+              grid: { color: "rgba(255,255,255,0.04)" },
+            },
+            y: {
+              ticks: { color: "#e2e8f0", font: { size: 12 } },
+              grid: { display: false },
+            },
+          },
+        },
+      });
+    }
+
+    // ── BREAKDOWN CARDS ─────────────────────────────
+    function renderBreakdown(job) {
+      const groups = job.land_use_classification.groups;
+      const detailed = job.land_use_classification.detailed;
+      const grid = document.getElementById("breakdownGrid");
+
+      const allGroupMembers = {
+        forest: GROUP_MEMBERS.forest,
+        water:  GROUP_MEMBERS.water,
+        urban:  GROUP_MEMBERS.urban,
+        other:  Object.keys(detailed).filter(k =>
+          !GROUP_MEMBERS.forest.includes(k) &&
+          !GROUP_MEMBERS.water.includes(k) &&
+          !GROUP_MEMBERS.urban.includes(k)
+        ),
+      };
+
+      grid.innerHTML = ["forest","water","urban","other"].map(grp => {
+        const g = groups[grp];
+        const members = allGroupMembers[grp];
+        const domSub = members.reduce((a, b) => detailed[a]?.percent >= detailed[b]?.percent ? a : b, members[0]);
+        const subHtml = members.map(m => {
+          const d = detailed[m] || { percent: 0 };
+          const barW = g.percent > 0 ? (d.percent / g.percent * 100) : 0;
+          const isDom = m === domSub;
+          return `
+            <div class="breakdown-sub-item">
+              <div class="breakdown-sub-label">
+                <span>${m} ${isDom ? '<span class="dominant-badge">top</span>' : ''}</span>
+                <span>${d.percent.toFixed(2)}%</span>
+              </div>
+              <div class="breakdown-sub-bar">
+                <div class="breakdown-sub-fill" style="width:${barW.toFixed(1)}%;background:${GROUP_COLORS[grp]}"></div>
+              </div>
+            </div>`;
+        }).join("");
+
+        return `
+          <div class="card breakdown-card">
+            <div class="breakdown-header">
+              <span class="breakdown-name" style="color:${GROUP_COLORS[grp]}">${grp.charAt(0).toUpperCase()+grp.slice(1)}</span>
+              <span class="breakdown-pct" style="color:${GROUP_COLORS[grp]}">${g.percent.toFixed(1)}%</span>
+            </div>
+            <div class="breakdown-sub">${subHtml}</div>
+          </div>`;
+      }).join("");
+    }
+
+    // ── HISTORY ─────────────────────────────────────
+    async function loadHistory() {
+      try {
+        const r = await fetch(API + "/jobs");
+        const d = await r.json();
+        allJobs = d.jobs || [];
+        document.getElementById("historyCount").textContent = d.total || 0;
+        renderHistory();
+        // Load most recent into results panel
+        if (allJobs.length > 0) renderResult(allJobs[0]);
+      } catch {
+        document.getElementById("historyGrid").innerHTML =
+          `<div class="empty-state" style="grid-column:1/-1">Could not load history — is the API running?</div>`;
+      }
+    }
+
+    function renderHistory() {
+      const grid = document.getElementById("historyGrid");
+      document.getElementById("historyCount").textContent = allJobs.length;
+
+      if (allJobs.length === 0) {
+        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">No analyses yet — upload your first image above</div>`;
+        return;
+      }
+
+      grid.innerHTML = allJobs.map((job, i) => {
+        const groups = job.land_use_classification.groups;
+        const dc = job.dominant_class.toLowerCase();
+        return `
+          <div class="card history-card" onclick="renderResult(allJobs[${i}])">
+            <img class="history-thumb" src="${job.source_image}" alt="Satellite image"
+                 onerror="this.style.background='#1e293b'" loading="lazy" />
+            <div class="history-body">
+              <div class="history-date">${formatDate(job.analyzed_at)}</div>
+              <div class="history-badges">
+                <span class="badge ${badgeClass(job.dominant_class)}">${job.dominant_class}</span>
+                <span style="color:#94a3b8;font-size:0.78rem">${job.dominant_detailed}</span>
+              </div>
+              <div class="history-mini-bars">
+                ${miniBar("Forest", groups.forest.percent, GROUP_COLORS.forest)}
+                ${miniBar("Water",  groups.water.percent,  GROUP_COLORS.water)}
+                ${miniBar("Urban",  groups.urban.percent,  GROUP_COLORS.urban)}
+                ${miniBar("Other",  groups.other.percent,  GROUP_COLORS.other)}
+              </div>
+            </div>
+          </div>`;
+      }).join("");
+    }
+
+    function miniBar(label, pct, color) {
+      return `
+        <div class="mini-bar-row">
+          <span class="mini-bar-label">${label}</span>
+          <div class="mini-bar-track"><div class="mini-bar-fill" style="width:${pct}%;background:${color}"></div></div>
+          <span class="mini-bar-pct">${pct.toFixed(1)}%</span>
+        </div>`;
+    }
+
+    // ── INIT ────────────────────────────────────────
+    checkHealth();
+    loadHistory();
+    // Auto-refresh every 30s
+    setInterval(() => { loadHistory(); }, 30000);
+  </script>
+</body>
+</html>

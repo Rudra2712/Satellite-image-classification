@@ -1,0 +1,12 @@
+============================================================
+[classify] torch.cuda.is_available() = False
+[classify] No CUDA GPU detected - running on CPU
+============================================================
+[classify] Loading model: cm93/resnet50-eurosat
+[classify] Device: CPU
+[classify] Model load failed: Cannot send a request, as the client has been closed.
+[START] SatelliteIQ API server on http://127.0.0.1:5000
+ * Serving Flask app 'app'
+ * Debug mode: off
+[WARN] MongoDB connection failed: The resolution lifetime expired after 3.108 seconds: Server Do53:10.203.195.149@53 answered The DNS operation timed out.; Server Do53:192.168.1.1@53 answered The DNS operation timed out.
+   Server will continue with DB features disabled.

@@ -1,0 +1,11 @@
+flask
+flask-cors
+pymongo
+python-dotenv
+cloudinary
+requests
+Pillow
+transformers
+torch
+torchvision
+timm
